@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+
+# Runtime outputs
+.florian/logs/*
+.florian/tasks/*
+.florian/worktrees/*
+!.florian/logs/.gitkeep
+!.florian/tasks/.gitkeep
+!.florian/worktrees/.gitkeep
+
+# Local env
+.env
+.DS_Store
