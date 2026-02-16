@@ -10,9 +10,11 @@ node_modules/
 .florian/logs/*
 .florian/tasks/*
 .florian/worktrees/*
+.florian/artifacts/*
 !.florian/logs/.gitkeep
 !.florian/tasks/.gitkeep
 !.florian/worktrees/.gitkeep
+!.florian/artifacts/.gitkeep
 
 # Local env
 .env
