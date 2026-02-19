@@ -9,6 +9,7 @@ from florian.schemas.api import (
     CreateTaskResponse,
     PlanCompleteRequest,
     QuestionRequest,
+    RunRequest,
     SpecApproveRequest,
     SpecCreateRequest,
 )
@@ -127,6 +128,15 @@ def implementation_done(task_id: str, request: Request) -> ActionResponse:
     return ActionResponse(task_id=task.id, phase=task.phase, status=task.status)
 
 
+@router.post("/tasks/{task_id}/implementation/run")
+def implementation_run(task_id: str, payload: RunRequest, request: Request) -> dict:
+    svc = _service(request)
+    try:
+        return svc.execute_implementation(task_id, payload.instruction, payload.command_override)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/tasks/{task_id}/verification/pass", response_model=ActionResponse)
 def verification_pass(task_id: str, request: Request) -> ActionResponse:
     svc = _service(request)
@@ -135,6 +145,15 @@ def verification_pass(task_id: str, request: Request) -> ActionResponse:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ActionResponse(task_id=task.id, phase=task.phase, status=task.status)
+
+
+@router.post("/tasks/{task_id}/verification/run")
+def verification_run(task_id: str, payload: RunRequest, request: Request) -> dict:
+    svc = _service(request)
+    try:
+        return svc.execute_verification(task_id, payload.instruction, payload.command_override)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/tasks/{task_id}/verification/fail", response_model=ActionResponse)

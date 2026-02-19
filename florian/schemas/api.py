@@ -47,3 +47,8 @@ class ActionResponse(BaseModel):
     task_id: str
     phase: str
     status: str
+
+
+class RunRequest(BaseModel):
+    instruction: str = Field(min_length=1)
+    command_override: list[str] | None = None

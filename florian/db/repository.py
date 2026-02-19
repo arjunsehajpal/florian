@@ -416,3 +416,103 @@ class SQLiteRepository:
                 }
             )
         return out
+
+    def start_task_run(
+        self,
+        task_id: str,
+        phase: str,
+        executor: str,
+        model: str | None,
+        command: list[str],
+        prompt_hash: str | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        command_json = json.dumps(command)
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(attempt) AS max_attempt FROM task_runs WHERE task_id = ? AND phase = ?", (task_id, phase)).fetchone()
+            attempt = int(row["max_attempt"] or 0) + 1
+            cursor = conn.execute(
+                """
+                INSERT INTO task_runs(
+                  task_id, phase, attempt, executor, executor_version, provider, model, session_id,
+                  command_json, prompt_hash, context_snapshot_id, status, exit_code, started_at, finished_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    task_id,
+                    phase,
+                    attempt,
+                    executor,
+                    "unknown",
+                    executor,
+                    model,
+                    None,
+                    command_json,
+                    prompt_hash,
+                    None,
+                    "running",
+                    None,
+                    now,
+                    None,
+                ),
+            )
+            run_id = int(cursor.lastrowid)
+        self.append_event(task_id, "TASK_RUN_STARTED", {"run_id": run_id, "phase": phase, "attempt": attempt, "executor": executor})
+        return {"id": run_id, "task_id": task_id, "phase": phase, "attempt": attempt, "started_at": now}
+
+    def complete_task_run(self, task_id: str, run_id: int, status: str, exit_code: int | None, summary: str) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE task_runs SET status = ?, exit_code = ?, finished_at = ? WHERE id = ?",
+                (status, exit_code, now, run_id),
+            )
+        self.append_event(
+            task_id,
+            "TASK_RUN_COMPLETED",
+            {"run_id": run_id, "status": status, "exit_code": exit_code, "summary": summary},
+        )
+        return {"id": run_id, "status": status, "exit_code": exit_code, "finished_at": now}
+
+    def append_task_log(self, task_id: str, run_id: int, stream: str, line: str) -> dict[str, Any]:
+        log_path = self.runtime_dir / "logs" / task_id / f"run-{run_id}.{stream}.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as f:
+            f.write(line)
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO task_logs(task_id, task_run_id, stream, file_path, created_at) VALUES (?, ?, ?, ?, ?)",
+                (task_id, run_id, stream, str(log_path), now),
+            )
+        self.append_event(task_id, "TASK_RUN_LOG", {"run_id": run_id, "stream": stream})
+        return {"task_id": task_id, "task_run_id": run_id, "stream": stream, "file_path": str(log_path), "created_at": now}
+
+    def create_run_diff(self, task_id: str, run_id: int, diff_text: str) -> dict[str, Any]:
+        path = self.runtime_dir / "artifacts" / task_id / "diff" / f"run-{run_id}.patch"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            raise FileExistsError(f"diff already exists for run {run_id}")
+        path.write_text(diff_text, encoding="utf-8")
+        digest = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO task_run_diffs(task_run_id, path, hash, created_at) VALUES (?, ?, ?, ?)",
+                (run_id, str(path), digest, now),
+            )
+        self.append_event(task_id, "TASK_DIFF_CREATED", {"run_id": run_id, "path": str(path)})
+        return {"task_run_id": run_id, "path": str(path), "hash": digest, "created_at": now}
+
+    def create_policy_result(self, task_id: str, run_id: int, blocked: bool, report: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        report_json = json.dumps(report, sort_keys=True)
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(version) AS max_v FROM task_policy_results WHERE task_id = ?", (task_id,)).fetchone()
+            version = int(row["max_v"] or 0) + 1
+            conn.execute(
+                "INSERT INTO task_policy_results(task_id, task_run_id, version, blocked, report_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (task_id, run_id, version, int(blocked), report_json, now),
+            )
+        self.append_event(task_id, "TASK_POLICY_RESULT_CREATED", {"run_id": run_id, "version": version, "blocked": blocked})
+        return {"task_id": task_id, "task_run_id": run_id, "version": version, "blocked": blocked, "report": report, "created_at": now}
