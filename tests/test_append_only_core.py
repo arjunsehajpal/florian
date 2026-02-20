@@ -1,18 +1,34 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
 
 import pytest
 
 from florian.config import Settings
 from florian.db.repository import SQLiteRepository
+from florian.executors.supervisor.loop import ExecutorSupervisor
+from florian.gitops.integrator import GitIntegrator
+from florian.sandbox.docker_runner import DockerRunner
+from florian.sandbox.policy import SandboxPolicy
+from florian.sandbox.worktree import WorktreeManager
 from florian.services.task_service import TaskService
 from florian.workflow.graph import PhaseEngine
 
 
 def _service(tmp_path):
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_root, check=True, capture_output=True, text=True)
+    subprocess.run(["git", "config", "user.email", "florian@example.com"], cwd=repo_root, check=True, capture_output=True, text=True)
+    subprocess.run(["git", "config", "user.name", "Florian Bot"], cwd=repo_root, check=True, capture_output=True, text=True)
+    (repo_root / "README.md").write_text("# Test Repo\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo_root, check=True, capture_output=True, text=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo_root, check=True, capture_output=True, text=True)
+
     runtime_dir = tmp_path / ".florian"
     settings = Settings(
+        repo_root=repo_root,
         runtime_dir=runtime_dir,
         db_path=runtime_dir / "tasks" / "florian.db",
         default_executor="codex",
@@ -20,11 +36,24 @@ def _service(tmp_path):
         max_retries=2,
         run_timeout_seconds=120,
         sandbox_network="none",
+        sandbox_mode="local",
+        sandbox_docker_image="python:3.12-alpine",
         executor_allowlist=("codex", "claude", "amp"),
     )
     settings.ensure_runtime_dirs()
     repo = SQLiteRepository(settings.db_path, settings.runtime_dir)
-    service = TaskService(repo=repo, phase_engine=PhaseEngine(), max_retries=2)
+    service = TaskService(
+        repo=repo,
+        phase_engine=PhaseEngine(),
+        supervisor=ExecutorSupervisor(),
+        worktree_manager=WorktreeManager(repo_root=settings.repo_root, runtime_dir=settings.runtime_dir),
+        sandbox_policy=SandboxPolicy(),
+        docker_runner=DockerRunner(image=settings.sandbox_docker_image, network=settings.sandbox_network),
+        git_integrator=GitIntegrator(repo_root=settings.repo_root, runtime_dir=settings.runtime_dir),
+        sandbox_mode=settings.sandbox_mode,
+        max_retries=2,
+        run_timeout_seconds=settings.run_timeout_seconds,
+    )
     service.init_db()
     return service, settings
 

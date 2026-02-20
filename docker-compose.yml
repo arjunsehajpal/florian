@@ -8,6 +8,7 @@ services:
       - FLORIAN_RUNTIME_DIR=/app/.florian
       - FLORIAN_DB_PATH=/app/.florian/tasks/florian.db
       - FLORIAN_MAX_RETRIES=2
+      - PYTHONPATH=/app
     command: pytest -q
 
   api:
@@ -19,6 +20,7 @@ services:
       - FLORIAN_RUNTIME_DIR=/app/.florian
       - FLORIAN_DB_PATH=/app/.florian/tasks/florian.db
       - FLORIAN_MAX_RETRIES=3
+      - PYTHONPATH=/app
     command: uvicorn florian.main:app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"

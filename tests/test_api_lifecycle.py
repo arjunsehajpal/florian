@@ -18,8 +18,17 @@ def test_api_lifecycle_engineer_mode(client):
     assert approve.status_code == 200
     assert approve.json()["phase"] == "Implementation"
 
-    assert client.post(f"/api/v1/tasks/{task_id}/implementation/complete").status_code == 200
-    assert client.post(f"/api/v1/tasks/{task_id}/verification/pass").status_code == 200
+    impl = client.post(
+        f"/api/v1/tasks/{task_id}/implementation/run",
+        json={"instruction": "implement", "command_override": ["sh", "-lc", "echo impl-ok"]},
+    )
+    assert impl.status_code == 200
+
+    verify = client.post(
+        f"/api/v1/tasks/{task_id}/verification/run",
+        json={"instruction": "verify", "command_override": ["sh", "-lc", "echo verify-ok"]},
+    )
+    assert verify.status_code == 200
     ready = client.post(f"/api/v1/tasks/{task_id}/integration/complete")
     assert ready.status_code == 200
     assert ready.json()["phase"] == "ReadyForPR"

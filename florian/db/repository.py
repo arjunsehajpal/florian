@@ -16,7 +16,6 @@ APPEND_ONLY_TABLES = [
     "task_plans",
     "task_specs",
     "task_spec_approvals",
-    "task_runs",
     "task_run_diffs",
     "task_policy_results",
     "task_integrations",
@@ -516,3 +515,52 @@ class SQLiteRepository:
             )
         self.append_event(task_id, "TASK_POLICY_RESULT_CREATED", {"run_id": run_id, "version": version, "blocked": blocked})
         return {"task_id": task_id, "task_run_id": run_id, "version": version, "blocked": blocked, "report": report, "created_at": now}
+
+    def latest_run_id(self, task_id: str) -> int | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(id) AS max_id FROM task_runs WHERE task_id = ?", (task_id,)).fetchone()
+        if row is None or row["max_id"] is None:
+            return None
+        return int(row["max_id"])
+
+    def create_integration_record(
+        self,
+        task_id: str,
+        task_run_id: int,
+        task_branch: str,
+        target_branch: str,
+        squash_commit_sha: str,
+        message: str,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO task_integrations(
+                  task_id, task_run_id, task_branch, target_branch, squash_commit_sha, message, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (task_id, task_run_id, task_branch, target_branch, squash_commit_sha, message, now),
+            )
+            integration_id = int(cursor.lastrowid)
+        self.append_event(
+            task_id,
+            "TASK_INTEGRATION_COMPLETED",
+            {
+                "integration_id": integration_id,
+                "task_run_id": task_run_id,
+                "task_branch": task_branch,
+                "target_branch": target_branch,
+                "squash_commit_sha": squash_commit_sha,
+            },
+        )
+        return {
+            "id": integration_id,
+            "task_id": task_id,
+            "task_run_id": task_run_id,
+            "task_branch": task_branch,
+            "target_branch": target_branch,
+            "squash_commit_sha": squash_commit_sha,
+            "message": message,
+            "created_at": now,
+        }

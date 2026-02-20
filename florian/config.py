@@ -7,6 +7,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
+    repo_root: Path
     runtime_dir: Path
     db_path: Path
     default_executor: str
@@ -14,6 +15,8 @@ class Settings:
     max_retries: int
     run_timeout_seconds: int
     sandbox_network: str
+    sandbox_mode: str
+    sandbox_docker_image: str
     executor_allowlist: tuple[str, ...]
 
     @staticmethod
@@ -24,6 +27,7 @@ class Settings:
             item.strip() for item in os.getenv("FLORIAN_EXECUTOR_ALLOWLIST", "codex,claude,amp").split(",") if item.strip()
         )
         return Settings(
+            repo_root=Path(os.getenv("FLORIAN_REPO_ROOT", str(Path.cwd()))),
             runtime_dir=runtime_dir,
             db_path=db_path,
             default_executor=os.getenv("FLORIAN_DEFAULT_EXECUTOR", "codex"),
@@ -31,6 +35,8 @@ class Settings:
             max_retries=int(os.getenv("FLORIAN_MAX_RETRIES", "3")),
             run_timeout_seconds=int(os.getenv("FLORIAN_RUN_TIMEOUT_SECONDS", "1800")),
             sandbox_network=os.getenv("FLORIAN_SANDBOX_NETWORK", "none"),
+            sandbox_mode=os.getenv("FLORIAN_SANDBOX_MODE", "local"),
+            sandbox_docker_image=os.getenv("FLORIAN_SANDBOX_DOCKER_IMAGE", "python:3.12-alpine"),
             executor_allowlist=allowlist,
         )
 

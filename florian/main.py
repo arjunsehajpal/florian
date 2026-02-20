@@ -6,6 +6,10 @@ from florian.api.routes import health, tasks
 from florian.config import Settings
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor
+from florian.gitops.integrator import GitIntegrator
+from florian.sandbox.docker_runner import DockerRunner
+from florian.sandbox.policy import SandboxPolicy
+from florian.sandbox.worktree import WorktreeManager
 from florian.services.task_service import TaskService
 from florian.workflow.graph import PhaseEngine
 
@@ -17,10 +21,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg.ensure_runtime_dirs()
 
     repo = SQLiteRepository(db_path=cfg.db_path, runtime_dir=cfg.runtime_dir)
+    worktree_manager = WorktreeManager(repo_root=cfg.repo_root, runtime_dir=cfg.runtime_dir)
+    sandbox_policy = SandboxPolicy()
+    docker_runner = DockerRunner(image=cfg.sandbox_docker_image, network=cfg.sandbox_network)
+    integrator = GitIntegrator(repo_root=cfg.repo_root, runtime_dir=cfg.runtime_dir)
     service = TaskService(
         repo=repo,
         phase_engine=PhaseEngine(),
         supervisor=ExecutorSupervisor(),
+        worktree_manager=worktree_manager,
+        sandbox_policy=sandbox_policy,
+        docker_runner=docker_runner,
+        git_integrator=integrator,
+        sandbox_mode=cfg.sandbox_mode,
         max_retries=cfg.max_retries,
         run_timeout_seconds=cfg.run_timeout_seconds,
     )

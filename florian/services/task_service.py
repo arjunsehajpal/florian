@@ -7,6 +7,10 @@ from typing import Any
 from florian.db.models import Phase, Status, TaskRecord
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor, SupervisorRequest
+from florian.gitops.integrator import GitIntegrator
+from florian.sandbox.docker_runner import DockerRunner
+from florian.sandbox.policy import SandboxPolicy
+from florian.sandbox.worktree import WorktreeManager
 from florian.workflow.graph import Action, PhaseEngine, TransitionContext
 
 
@@ -16,12 +20,22 @@ class TaskService:
         repo: SQLiteRepository,
         phase_engine: PhaseEngine,
         supervisor: ExecutorSupervisor,
+        worktree_manager: WorktreeManager,
+        sandbox_policy: SandboxPolicy,
+        docker_runner: DockerRunner,
+        git_integrator: GitIntegrator,
+        sandbox_mode: str = "local",
         max_retries: int = 3,
         run_timeout_seconds: int = 1800,
     ) -> None:
         self.repo = repo
         self.phase_engine = phase_engine
         self.supervisor = supervisor
+        self.worktree_manager = worktree_manager
+        self.sandbox_policy = sandbox_policy
+        self.docker_runner = docker_runner
+        self.git_integrator = git_integrator
+        self.sandbox_mode = sandbox_mode
         self.max_retries = max_retries
         self.run_timeout_seconds = run_timeout_seconds
 
@@ -36,7 +50,10 @@ class TaskService:
         model: str | None,
         target_branch: str,
     ) -> TaskRecord:
-        return self.repo.create_task(intent=intent, mode=mode, selected_executor=executor, selected_model=model, target_branch=target_branch)
+        task = self.repo.create_task(intent=intent, mode=mode, selected_executor=executor, selected_model=model, target_branch=target_branch)
+        info = self.worktree_manager.ensure_task_worktree(task.id, task.short_id, target_branch)
+        self.repo.append_event(task.id, "TASK_WORKTREE_READY", {"path": str(info.path), "branch": info.branch})
+        return self.repo.get_task(task.id)
 
     def list_tasks(self) -> list[TaskRecord]:
         return self.repo.list_tasks()
@@ -52,7 +69,14 @@ class TaskService:
 
     def complete_plan(self, task_id: str, plan_markdown: str) -> TaskRecord:
         self.repo.create_plan_version(task_id, plan_markdown)
-        return self.transition(task_id, Action.COMPLETE_PLAN)
+        task = self.repo.get_task(task_id)
+        if task.phase == Phase.PLAN:
+            return self.transition(task_id, Action.COMPLETE_PLAN)
+        # Plan refinement while in Task phase should not force a phase transition.
+        if task.phase == Phase.TASK:
+            self.repo.append_event(task_id, "TASK_PLAN_REFINED", {"phase": task.phase})
+            return self.repo.get_task(task_id)
+        raise ValueError(f"complete_plan not allowed in phase {task.phase}")
 
     def create_spec(self, task_id: str, spec_markdown: str, created_by_executor: str = "agent") -> TaskRecord:
         self.repo.create_spec_version(task_id, spec_markdown, created_by_executor)
@@ -65,16 +89,28 @@ class TaskService:
         self.repo.approve_spec(task_id, latest, actor=actor, approved=True, comment=comment)
         return self.transition(task_id, Action.APPROVE_SPEC, spec_approved=True)
 
+    def _resolve_workspace_and_command(self, task: TaskRecord, instruction: str, command_override: list[str] | None) -> tuple[Path, list[str]]:
+        workspace = Path(task.worktree_path or (self.repo.runtime_dir / "worktrees" / task.id))
+        workspace.mkdir(parents=True, exist_ok=True)
+
+        command = command_override or [task.selected_executor, "exec", instruction]
+        self.sandbox_policy.validate_workspace(workspace, self.repo.runtime_dir / "worktrees")
+        self.sandbox_policy.validate_command(command)
+
+        if self.sandbox_mode == "docker":
+            if not DockerRunner.docker_available():
+                raise RuntimeError("sandbox_mode=docker but docker is not available")
+            command = self.docker_runner.wrap(workspace, command)
+        return workspace, command
+
     def execute_implementation(self, task_id: str, instruction: str, command_override: list[str] | None = None) -> dict[str, Any]:
         task = self.repo.get_task(task_id)
         if task.phase != Phase.IMPLEMENTATION:
             raise ValueError(f"task must be in Implementation phase, got {task.phase}")
 
-        workspace = Path(task.worktree_path or (self.repo.runtime_dir / "worktrees" / task_id))
-        workspace.mkdir(parents=True, exist_ok=True)
+        workspace, command = self._resolve_workspace_and_command(task, instruction, command_override)
 
-        predicted_cmd = command_override or [task.selected_executor, "exec", instruction]
-        run = self.repo.start_task_run(task_id, phase="IMPLEMENTATION", executor=task.selected_executor, model=task.selected_model, command=predicted_cmd)
+        run = self.repo.start_task_run(task_id, phase="IMPLEMENTATION", executor=task.selected_executor, model=task.selected_model, command=command)
         run_id = run["id"]
 
         def _on_log(stream_name: str, line: str) -> None:
@@ -88,7 +124,7 @@ class TaskService:
                 instruction=instruction,
                 model=task.selected_model,
                 timeout_seconds=self.run_timeout_seconds,
-                command_override=command_override,
+                command_override=command,
             ),
             on_log=_on_log,
         )
@@ -119,11 +155,9 @@ class TaskService:
         if task.phase != Phase.VERIFICATION:
             raise ValueError(f"task must be in Verification phase, got {task.phase}")
 
-        workspace = Path(task.worktree_path or (self.repo.runtime_dir / "worktrees" / task_id))
-        workspace.mkdir(parents=True, exist_ok=True)
+        workspace, command = self._resolve_workspace_and_command(task, instruction, command_override)
 
-        predicted_cmd = command_override or [task.selected_executor, "exec", instruction]
-        run = self.repo.start_task_run(task_id, phase="VERIFICATION", executor=task.selected_executor, model=task.selected_model, command=predicted_cmd)
+        run = self.repo.start_task_run(task_id, phase="VERIFICATION", executor=task.selected_executor, model=task.selected_model, command=command)
         run_id = run["id"]
 
         def _on_log(stream_name: str, line: str) -> None:
@@ -137,7 +171,7 @@ class TaskService:
                 instruction=instruction,
                 model=task.selected_model,
                 timeout_seconds=self.run_timeout_seconds,
-                command_override=command_override,
+                command_override=command,
             ),
             on_log=_on_log,
         )
@@ -180,9 +214,30 @@ class TaskService:
         return self.transition(task_id, Action.CHECKS_FAILED)
 
     def complete_integration(self, task_id: str) -> TaskRecord:
-        task = self.transition(task_id, Action.INTEGRATION_COMPLETED)
+        task = self.repo.get_task(task_id)
+        run_id = self.repo.latest_run_id(task_id)
+        if run_id is None:
+            raise ValueError("cannot integrate task without at least one run")
+
+        result = self.git_integrator.integrate(
+            task_id=task.id,
+            short_id=task.short_id,
+            task_worktree_path=Path(task.worktree_path or (self.repo.runtime_dir / "worktrees" / task.id)),
+            target_branch=task.target_branch,
+            intent=task.intent,
+        )
+        self.repo.create_integration_record(
+            task_id=task.id,
+            task_run_id=run_id,
+            task_branch=result.task_branch,
+            target_branch=result.target_branch,
+            squash_commit_sha=result.squash_commit_sha,
+            message=result.message,
+        )
+
+        transitioned = self.transition(task_id, Action.INTEGRATION_COMPLETED)
         self.repo.append_event(task_id, "TASK_READY_FOR_PR", {"phase": Phase.READY_FOR_PR})
-        return task
+        return transitioned
 
     def cancel_task(self, task_id: str) -> TaskRecord:
         return self._set_status(task_id, Status.CANCELLED)
