@@ -17,6 +17,10 @@ class Settings:
     sandbox_network: str
     sandbox_mode: str
     sandbox_docker_image: str
+    verification_require_lint: bool
+    verification_compile_command: str
+    verification_test_command: str
+    verification_lint_command: str
     executor_allowlist: tuple[str, ...]
 
     @staticmethod
@@ -37,6 +41,10 @@ class Settings:
             sandbox_network=os.getenv("FLORIAN_SANDBOX_NETWORK", "none"),
             sandbox_mode=os.getenv("FLORIAN_SANDBOX_MODE", "local"),
             sandbox_docker_image=os.getenv("FLORIAN_SANDBOX_DOCKER_IMAGE", "python:3.12-alpine"),
+            verification_require_lint=os.getenv("FLORIAN_VERIFICATION_REQUIRE_LINT", "false").lower() == "true",
+            verification_compile_command=os.getenv("FLORIAN_VERIFICATION_COMPILE_COMMAND", "true"),
+            verification_test_command=os.getenv("FLORIAN_VERIFICATION_TEST_COMMAND", "true"),
+            verification_lint_command=os.getenv("FLORIAN_VERIFICATION_LINT_COMMAND", "true"),
             executor_allowlist=allowlist,
         )
 

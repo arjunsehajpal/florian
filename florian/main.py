@@ -7,6 +7,7 @@ from florian.config import Settings
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor
 from florian.gitops.integrator import GitIntegrator
+from florian.policies.engine import PolicyEngine
 from florian.sandbox.docker_runner import DockerRunner
 from florian.sandbox.policy import SandboxPolicy
 from florian.sandbox.worktree import WorktreeManager
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     sandbox_policy = SandboxPolicy()
     docker_runner = DockerRunner(image=cfg.sandbox_docker_image, network=cfg.sandbox_network)
     integrator = GitIntegrator(repo_root=cfg.repo_root, runtime_dir=cfg.runtime_dir)
+    policy_engine = PolicyEngine(require_lint=cfg.verification_require_lint)
     service = TaskService(
         repo=repo,
         phase_engine=PhaseEngine(),
@@ -33,7 +35,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sandbox_policy=sandbox_policy,
         docker_runner=docker_runner,
         git_integrator=integrator,
+        policy_engine=policy_engine,
         sandbox_mode=cfg.sandbox_mode,
+        verification_compile_command=cfg.verification_compile_command,
+        verification_test_command=cfg.verification_test_command,
+        verification_lint_command=cfg.verification_lint_command,
         max_retries=cfg.max_retries,
         run_timeout_seconds=cfg.run_timeout_seconds,
     )

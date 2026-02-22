@@ -261,6 +261,13 @@ class SQLiteRepository:
             rows = conn.execute("SELECT * FROM tasks ORDER BY created_at DESC").fetchall()
         return [TaskRecord(**dict(row)) for row in rows]
 
+    def update_task_mode(self, task_id: str, mode: str) -> TaskRecord:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute("UPDATE tasks SET mode = ?, updated_at = ? WHERE id = ?", (mode, now, task_id))
+        self.append_event(task_id, "TASK_MODE_CHANGED", {"mode": mode})
+        return self.get_task(task_id)
+
     def update_task_phase(self, task_id: str, phase: Phase, status: Status | None = None) -> TaskRecord:
         now = utc_now_iso()
         task = self.get_task(task_id)
@@ -546,6 +553,25 @@ class SQLiteRepository:
             )
         self.append_event(task_id, "TASK_POLICY_RESULT_CREATED", {"run_id": run_id, "version": version, "blocked": blocked})
         return {"task_id": task_id, "task_run_id": run_id, "version": version, "blocked": blocked, "report": report, "created_at": now}
+
+    def list_policy_results(self, task_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, task_id, task_run_id, version, blocked, report_json, created_at
+                FROM task_policy_results
+                WHERE task_id = ?
+                ORDER BY version ASC
+                """,
+                (task_id,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            obj = dict(row)
+            obj["report"] = json.loads(obj.pop("report_json"))
+            obj["blocked"] = bool(obj["blocked"])
+            out.append(obj)
+        return out
 
     def latest_run_id(self, task_id: str) -> int | None:
         with self._connect() as conn:

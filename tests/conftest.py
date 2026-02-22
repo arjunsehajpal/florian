@@ -33,6 +33,10 @@ def app(tmp_path: Path):
         sandbox_network="none",
         sandbox_mode="local",
         sandbox_docker_image="python:3.12-alpine",
+        verification_require_lint=False,
+        verification_compile_command="true",
+        verification_test_command="true",
+        verification_lint_command="true",
         executor_allowlist=("codex", "claude", "amp"),
     )
     return create_app(settings)

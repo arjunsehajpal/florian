@@ -9,6 +9,7 @@ from florian.config import Settings
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor
 from florian.gitops.integrator import GitIntegrator
+from florian.policies.engine import PolicyEngine
 from florian.sandbox.docker_runner import DockerRunner
 from florian.sandbox.policy import SandboxPolicy
 from florian.sandbox.worktree import WorktreeManager
@@ -38,6 +39,10 @@ def _service(tmp_path):
         sandbox_network="none",
         sandbox_mode="local",
         sandbox_docker_image="python:3.12-alpine",
+        verification_require_lint=False,
+        verification_compile_command="true",
+        verification_test_command="true",
+        verification_lint_command="true",
         executor_allowlist=("codex", "claude", "amp"),
     )
     settings.ensure_runtime_dirs()
@@ -50,7 +55,11 @@ def _service(tmp_path):
         sandbox_policy=SandboxPolicy(),
         docker_runner=DockerRunner(image=settings.sandbox_docker_image, network=settings.sandbox_network),
         git_integrator=GitIntegrator(repo_root=settings.repo_root, runtime_dir=settings.runtime_dir),
+        policy_engine=PolicyEngine(require_lint=settings.verification_require_lint),
         sandbox_mode=settings.sandbox_mode,
+        verification_compile_command=settings.verification_compile_command,
+        verification_test_command=settings.verification_test_command,
+        verification_lint_command=settings.verification_lint_command,
         max_retries=2,
         run_timeout_seconds=settings.run_timeout_seconds,
     )

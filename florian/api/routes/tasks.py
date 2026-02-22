@@ -61,6 +61,16 @@ def timeline(task_id: str, request: Request) -> list[dict]:
     return svc.timeline(task_id)
 
 
+@router.get("/tasks/{task_id}/policies")
+def policies(task_id: str, request: Request) -> list[dict]:
+    svc = _service(request)
+    try:
+        svc.get_task(task_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return svc.policy_results(task_id)
+
+
 @router.post("/tasks/{task_id}/plan/start", response_model=ActionResponse)
 def start_plan(task_id: str, request: Request) -> ActionResponse:
     svc = _service(request)

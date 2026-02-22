@@ -4,10 +4,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from florian.db.models import Phase, Status, TaskRecord
+from florian.db.models import Mode, Phase, Status, TaskRecord
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor, SupervisorRequest
 from florian.gitops.integrator import GitIntegrator
+from florian.policies.engine import PolicyEngine
 from florian.sandbox.docker_runner import DockerRunner
 from florian.sandbox.policy import SandboxPolicy
 from florian.sandbox.worktree import WorktreeManager
@@ -24,7 +25,11 @@ class TaskService:
         sandbox_policy: SandboxPolicy,
         docker_runner: DockerRunner,
         git_integrator: GitIntegrator,
+        policy_engine: PolicyEngine,
         sandbox_mode: str = "local",
+        verification_compile_command: str = "true",
+        verification_test_command: str = "true",
+        verification_lint_command: str = "true",
         max_retries: int = 3,
         run_timeout_seconds: int = 1800,
     ) -> None:
@@ -35,7 +40,11 @@ class TaskService:
         self.sandbox_policy = sandbox_policy
         self.docker_runner = docker_runner
         self.git_integrator = git_integrator
+        self.policy_engine = policy_engine
         self.sandbox_mode = sandbox_mode
+        self.verification_compile_command = verification_compile_command
+        self.verification_test_command = verification_test_command
+        self.verification_lint_command = verification_lint_command
         self.max_retries = max_retries
         self.run_timeout_seconds = run_timeout_seconds
 
@@ -221,17 +230,54 @@ class TaskService:
         if task.phase != Phase.VERIFICATION:
             raise ValueError(f"task must be in Verification phase, got {task.phase}")
 
-        workspace, command = self._resolve_workspace_and_command(task, instruction, command_override)
+        compile_cmd = ["sh", "-lc", self.verification_compile_command]
+        test_cmd = command_override or ["sh", "-lc", self.verification_test_command]
+        lint_cmd = ["sh", "-lc", self.verification_lint_command]
 
-        run = self.repo.start_task_run(task_id, phase="VERIFICATION", executor=task.selected_executor, model=task.selected_model, command=command)
+        compile_res = self._run_single_verification_check(task, instruction=f"{instruction} [compile]", command_override=compile_cmd)
+        tests_res = self._run_single_verification_check(task, instruction=f"{instruction} [tests]", command_override=test_cmd)
+        lint_res = self._run_single_verification_check(task, instruction=f"{instruction} [lint]", command_override=lint_cmd)
+
+        compile_ok = compile_res["result"]["status"] == "success"
+        tests_ok = tests_res["result"]["status"] == "success"
+        lint_ok = lint_res["result"]["status"] == "success"
+
+        evaluation = self.policy_engine.evaluate(compile_ok=compile_ok, tests_ok=tests_ok, lint_ok=lint_ok)
+        anchor_run_id = int(lint_res["run_id"])
+        self.repo.create_policy_result(task_id, anchor_run_id, blocked=evaluation.blocked, report=evaluation.to_report())
+
+        if not evaluation.blocked:
+            updated = self.transition(task_id, Action.CHECKS_PASSED)
+        else:
+            updated = self.mark_checks_failed(task_id)
+
+        return {
+            "task": self.task_to_dict(updated),
+            "run_id": anchor_run_id,
+            "result": {
+                "status": "success" if not evaluation.blocked else "failed",
+                "exit_code": 0 if not evaluation.blocked else 1,
+                "summary": "verification checks passed" if not evaluation.blocked else "verification checks failed",
+                "duration_seconds": (
+                    float(compile_res["result"]["duration_seconds"])
+                    + float(tests_res["result"]["duration_seconds"])
+                    + float(lint_res["result"]["duration_seconds"])
+                ),
+            },
+            "checks": evaluation.to_report()["checks"],
+        }
+
+    def _run_single_verification_check(self, task: TaskRecord, instruction: str, command_override: list[str]) -> dict[str, Any]:
+        workspace, command = self._resolve_workspace_and_command(task, instruction, command_override)
+        run = self.repo.start_task_run(task.id, phase="VERIFICATION", executor=task.selected_executor, model=task.selected_model, command=command)
         run_id = run["id"]
 
         def _on_log(stream_name: str, line: str) -> None:
-            self.repo.append_task_log(task_id, run_id, stream_name, line)
+            self.repo.append_task_log(task.id, run_id, stream_name, line)
 
         result = self.supervisor.run_once(
             SupervisorRequest(
-                task_id=task_id,
+                task_id=task.id,
                 executor=task.selected_executor,
                 workspace_path=workspace,
                 instruction=instruction,
@@ -241,23 +287,8 @@ class TaskService:
             ),
             on_log=_on_log,
         )
-
-        self.repo.complete_task_run(task_id, run_id, result.status, result.exit_code, result.summary)
-
-        checks_ok = result.status == "success"
-        report = {
-            "checks": [{"name": "command_exit_zero", "required": True, "result": checks_ok}],
-            "summary": result.summary,
-        }
-        self.repo.create_policy_result(task_id, run_id, blocked=not checks_ok, report=report)
-
-        if checks_ok:
-            updated = self.transition(task_id, Action.CHECKS_PASSED)
-        else:
-            updated = self.mark_checks_failed(task_id)
-
+        self.repo.complete_task_run(task.id, run_id, result.status, result.exit_code, result.summary)
         return {
-            "task": self.task_to_dict(updated),
             "run_id": run_id,
             "result": {
                 "status": result.status,
@@ -276,6 +307,9 @@ class TaskService:
     def mark_checks_failed(self, task_id: str) -> TaskRecord:
         task = self.repo.increment_retry(task_id)
         if task.retry_count_current_phase > self.max_retries:
+            if task.mode == Mode.SERENDIPITY:
+                self.repo.update_task_mode(task_id, Mode.ENGINEER)
+                self.repo.append_event(task_id, "TASK_ESCALATED_TO_ENGINEER", {"reason": "verification_retries_exhausted"})
             return self.transition(task_id, Action.NEEDS_SPEC_CHANGE)
         return self.transition(task_id, Action.CHECKS_FAILED)
 
@@ -313,6 +347,9 @@ class TaskService:
 
     def timeline(self, task_id: str) -> list[dict[str, Any]]:
         return self.repo.list_events(task_id)
+
+    def policy_results(self, task_id: str) -> list[dict[str, Any]]:
+        return self.repo.list_policy_results(task_id)
 
     def transition(self, task_id: str, action: Action | str, spec_approved: bool = False) -> TaskRecord:
         task = self.repo.get_task(task_id)
