@@ -52,3 +52,7 @@ class ActionResponse(BaseModel):
 class RunRequest(BaseModel):
     instruction: str = Field(min_length=1)
     command_override: list[str] | None = None
+
+
+class GenerateSpecRequest(BaseModel):
+    created_by_executor: str = "agent"

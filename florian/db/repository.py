@@ -302,6 +302,27 @@ class SQLiteRepository:
             "created_at": now,
         }
 
+    def list_questions(self, task_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, task_id, question, asked_by, created_at FROM task_questions WHERE task_id = ? ORDER BY id ASC",
+                (task_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_answers(self, task_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, task_id, question_id, answer, answered_by, created_at
+                FROM task_answers
+                WHERE task_id = ?
+                ORDER BY id ASC
+                """,
+                (task_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def _write_versioned_markdown(self, task_id: str, kind: str, content: str) -> tuple[int, Path, str]:
         with self._connect() as conn:
             row = conn.execute(f"SELECT MAX(version) AS max_v FROM task_{kind}s WHERE task_id = ?", (task_id,)).fetchone()
@@ -372,6 +393,16 @@ class SQLiteRepository:
         if row is None or row["max_v"] is None:
             return None
         return int(row["max_v"])
+
+    def latest_plan(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, task_id, version, path, hash, created_at FROM task_plans WHERE task_id = ? ORDER BY version DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return dict(row)
 
     def increment_retry(self, task_id: str) -> TaskRecord:
         now = utc_now_iso()

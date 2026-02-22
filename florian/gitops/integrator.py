@@ -29,6 +29,14 @@ class GitIntegrator:
         out = self._run(["git", "status", "--porcelain"], cwd=worktree_path)
         return bool(out.strip())
 
+    def _branch_ahead_count(self, base_branch: str, compare_branch: str) -> int:
+        out = self._run(["git", "-C", str(self.repo_root), "rev-list", "--left-right", "--count", f"{base_branch}...{compare_branch}"])
+        # Output format: "<left_count>\t<right_count>"
+        parts = out.replace("\t", " ").split()
+        if len(parts) != 2:
+            return 0
+        return int(parts[1])
+
     def integrate(
         self,
         task_id: str,
@@ -52,14 +60,16 @@ class GitIntegrator:
         self._run(["git", "-C", str(self.repo_root), "worktree", "add", "--force", str(integration_path), target_branch])
 
         try:
-            merge_proc = self._run_no_raise(["git", "merge", "--squash", task_branch], cwd=integration_path)
-            if merge_proc.returncode not in (0, 1):
-                raise subprocess.CalledProcessError(
-                    merge_proc.returncode,
-                    ["git", "merge", "--squash", task_branch],
-                    output=merge_proc.stdout,
-                    stderr=merge_proc.stderr,
-                )
+            ahead_count = self._branch_ahead_count(target_branch, task_branch)
+            if ahead_count > 0:
+                merge_proc = self._run_no_raise(["git", "merge", "--squash", task_branch], cwd=integration_path)
+                if merge_proc.returncode not in (0, 1):
+                    raise subprocess.CalledProcessError(
+                        merge_proc.returncode,
+                        ["git", "merge", "--squash", task_branch],
+                        output=merge_proc.stdout,
+                        stderr=merge_proc.stderr,
+                    )
             # --allow-empty keeps lifecycle traceability even when no net file diff exists.
             self._run(["git", "commit", "--allow-empty", "-m", commit_message], cwd=integration_path)
             sha = self._run(["git", "rev-parse", "HEAD"], cwd=integration_path)

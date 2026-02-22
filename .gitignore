@@ -1,12 +1,46 @@
 # Python
 __pycache__/
-*.pyc
-.venv/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
 
-# Node
-node_modules/
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
 
-# Runtime outputs
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Florian runtime
 .florian/logs/*
 .florian/tasks/*
 .florian/worktrees/*
@@ -16,6 +50,17 @@ node_modules/
 !.florian/worktrees/.gitkeep
 !.florian/artifacts/.gitkeep
 
-# Local env
+# Keys
+*.key
+
+# Environment
 .env
+.env.local
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Project docs
+spec
+ToDo.md

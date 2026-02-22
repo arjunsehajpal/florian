@@ -9,6 +9,7 @@ from florian.schemas.api import (
     CreateTaskResponse,
     PlanCompleteRequest,
     QuestionRequest,
+    GenerateSpecRequest,
     RunRequest,
     SpecApproveRequest,
     SpecCreateRequest,
@@ -79,11 +80,38 @@ def add_question(task_id: str, payload: QuestionRequest, request: Request) -> di
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/tasks/{task_id}/questions")
+def list_questions(task_id: str, request: Request) -> list[dict]:
+    svc = _service(request)
+    try:
+        return svc.list_questions(task_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/tasks/{task_id}/answers")
 def add_answer(task_id: str, payload: AnswerRequest, request: Request) -> dict:
     svc = _service(request)
     try:
         return svc.add_answer(task_id, payload.question_id, payload.answer, answered_by=payload.answered_by)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/tasks/{task_id}/answers")
+def list_answers(task_id: str, request: Request) -> list[dict]:
+    svc = _service(request)
+    try:
+        return svc.list_answers(task_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/tasks/{task_id}/clarifications")
+def clarifications(task_id: str, request: Request) -> list[dict]:
+    svc = _service(request)
+    try:
+        return svc.clarification_view(task_id)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -106,6 +134,15 @@ def create_spec(task_id: str, payload: SpecCreateRequest, request: Request) -> A
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ActionResponse(task_id=task.id, phase=task.phase, status=task.status)
+
+
+@router.post("/tasks/{task_id}/spec/generate")
+def generate_spec(task_id: str, payload: GenerateSpecRequest, request: Request) -> dict:
+    svc = _service(request)
+    try:
+        return svc.generate_spec_from_context(task_id, created_by_executor=payload.created_by_executor)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/tasks/{task_id}/spec/approve", response_model=ActionResponse)
