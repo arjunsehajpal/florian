@@ -13,6 +13,9 @@ dependencies = [
   "pydantic==2.11.7",
 ]
 
+[project.scripts]
+florian = "florian.cli:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
