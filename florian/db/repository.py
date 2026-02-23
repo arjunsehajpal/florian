@@ -522,7 +522,7 @@ class SQLiteRepository:
                 "INSERT INTO task_logs(task_id, task_run_id, stream, file_path, created_at) VALUES (?, ?, ?, ?, ?)",
                 (task_id, run_id, stream, str(log_path), now),
             )
-        self.append_event(task_id, "TASK_RUN_LOG", {"run_id": run_id, "stream": stream})
+        self.append_event(task_id, "TASK_RUN_LOG", {"run_id": run_id, "stream": stream, "line": line.rstrip("\n")})
         return {"task_id": task_id, "task_run_id": run_id, "stream": stream, "file_path": str(log_path), "created_at": now}
 
     def create_run_diff(self, task_id: str, run_id: int, diff_text: str) -> dict[str, Any]:

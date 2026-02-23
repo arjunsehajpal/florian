@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
-from florian.api.routes import health, tasks
+from florian.api.routes import health, tasks, ws
 from florian.config import Settings
 from florian.db.repository import SQLiteRepository
 from florian.executors.supervisor.loop import ExecutorSupervisor
@@ -50,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health.router, prefix="/api/v1", tags=["health"])
     app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
+    app.include_router(ws.router, prefix="/api/v1", tags=["ws"])
+    app.mount("/", StaticFiles(directory="ui", html=True), name="ui")
     return app
 
 
