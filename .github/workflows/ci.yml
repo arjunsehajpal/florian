@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check shell syntax
+        run: sh -n install.sh test.sh
+      - name: Test installer in temporary directories
+        run: sh test.sh
+
+  validation:
+    name: Shell and documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Lint POSIX shell
+        run: shellcheck --shell=sh install.sh test.sh
+      - name: Validate skill metadata
+        shell: sh
+        run: |
+          set -eu
+          for skill in skills/*/SKILL.md; do
+            name=$(basename "$(dirname "$skill")")
+            awk -v expected="$name" '
+              NR == 1 { if ($0 != "---") exit 1; next }
+              $0 == "---" { closed = 1; exit }
+              /^name:/ { names++; if ($0 != "name: " expected) invalid = 1 }
+              /^description:/ { descriptions++; if ($0 !~ /^description: [^[:space:]]/) invalid = 1 }
+              END { if (!closed || names != 1 || descriptions != 1 || invalid) exit 1 }
+            ' "$skill" || { echo "Invalid metadata: $skill" >&2; exit 1; }
+          done
+      - name: Check local Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --include-fragments --no-progress './**/*.md'
+          fail: true

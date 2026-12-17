@@ -1,131 +1,33 @@
-# Florian
+# Florian 0.1
 
-Florian is a backend-first workflow engine for append-only task orchestration.
+Personal project continuity for Codex and Claude Code. This standalone preview leaves the existing Florian engine alone. The included specs describe Florian itself.
 
-## Prerequisites
+## Install
 
-### Required
-- Python `3.12+`
-- Git
-- Docker Desktop (for containerized test/runtime)
+From the extracted folder on macOS or Linux run `sh install.sh both`. Use `codex` or `claude` in place of `both` to install just one. Installation only copies files. You can move this folder afterwards. Restart the coding agent after installation.
 
-### Coding Agent CLI Access
-At least one supported executor should be installed and available in `PATH`:
-- `codex`
-- `claude`
-- `amp`
+The installer targets ~/.agents/skills and ~/.claude/skills (or CLAUDE_CONFIG_DIR/skills when configured). It skips identical copies and stops before installation on a conflicting skill name. To upgrade or uninstall, move only the five Florian skill folders you previously installed to a backup outside the skills directory. Project files remain intact. Remove the marked Florian blocks manually if you also want to deactivate a project.
 
-Check availability:
+| Codex prompt | Claude Code prompt | Purpose |
+|---|---|---|
+| `$florian-init` | `/florian-init` | Activate a project and interview its owner |
+| `$spec` | `/spec` | Draft, revise or archive a feature |
+| `$grill-me` | `/grill-me` | Challenge one decision at a time |
+| `$land-the-plane` | `/land-the-plane` | Append milestones and next action |
+| `$take-off` | `/take-off` | Resume from local evidence |
 
-```bash
-which codex
-which claude
-which amp
-```
+Open your project root to initialise it. The init skill adds a marked block to AGENTS.md and CLAUDE.md and creates missing documents in specs/. To resume work on Florian itself, open this extracted directory and use take-off. No transcript transfer needed.
 
-Auth readiness is executor-specific. Common env vars:
-- `OPENAI_API_KEY` (Codex-related flows)
-- `ANTHROPIC_API_KEY` (Claude-related flows)
+## Handover exercise
 
-## Environment Configuration
+1. In a fresh temporary directory start Codex. Enter `$florian-init I want a personal bookmark manager. Help me define the first feature. No implementation yet.`
+2. During discovery try `$grill-me I want Kafka for local bookmarks.` Explain that learning Kafka is a goal. The agent should record the reason and avoid repeating the challenge.
+3. Say “I agree to the proposed assumption, but defer implementation.” Run `$land-the-plane` twice. Check that the second run adds no duplicate entry and no application code exists.
+4. Open Claude Code in that same directory. Run `/take-off`. Expect the agreed assumption, the pending approval and one next step, without edits.
+5. After explicit implementation approval, check the agent verifies the agreed outcomes. Land in Claude Code and resume in Codex.
 
-Optional but recommended environment variables:
+## Limits and tests
 
-```bash
-export FLORIAN_REPO_ROOT="$(pwd)"
-export FLORIAN_RUNTIME_DIR=".florian"
-export FLORIAN_DB_PATH=".florian/tasks/florian.db"
-export FLORIAN_DEFAULT_EXECUTOR="codex"
-export FLORIAN_TARGET_BRANCH="main"
-export FLORIAN_MAX_RETRIES="3"
-export FLORIAN_RUN_TIMEOUT_SECONDS="1800"
-export FLORIAN_SANDBOX_MODE="local"      # local | docker
-export FLORIAN_SANDBOX_NETWORK="none"
-export FLORIAN_EXECUTOR_ALLOWLIST="codex,claude,amp"
-```
+GitHub Actions runs installer tests on Linux and macOS, plus ShellCheck, skill metadata validation and local Markdown link checks. The workflow runs on pull requests, pushes to `main` and manual dispatch. CI introduces no Python dependencies and does not publish releases. Required checks must be configured separately in GitHub repository settings after the first run.
 
-Verification policy controls:
-
-```bash
-export FLORIAN_VERIFICATION_REQUIRE_LINT="false"
-export FLORIAN_VERIFICATION_COMPILE_COMMAND="true"
-export FLORIAN_VERIFICATION_TEST_COMMAND="true"
-export FLORIAN_VERIFICATION_LINT_COMMAND="true"
-```
-
-## How to Start
-
-### Option A: Docker (recommended)
-
-Run API + UI:
-
-```bash
-docker compose up api
-```
-
-Open:
-- UI: `http://localhost:8000`
-- API base: `http://localhost:8000/api/v1`
-
-### Option B: Local Python
-
-Install deps and run:
-
-```bash
-pip install -r requirements.txt
-python -m uvicorn florian.main:app --host 0.0.0.0 --port 8000
-```
-
-## Run Tests
-
-### Docker
-
-```bash
-docker compose run --rm tests
-```
-
-Apple Silicon explicit platform:
-
-```bash
-DOCKER_PLATFORM=linux/arm64 docker compose run --rm tests
-```
-
-## Runtime Checks (Doctor)
-
-### API endpoints
-- `GET /api/v1/health`
-- `GET /api/v1/executors`
-- `GET /api/v1/doctor`
-- `GET /api/v1/config`
-
-### CLI
-
-```bash
-florian doctor
-florian config show
-```
-
-## Common Issues
-
-### Docker daemon not running
-If you see:
-`Cannot connect to the Docker daemon ...`
-
-1. Start Docker Desktop
-2. Verify:
-
-```bash
-docker info
-```
-
-3. Retry:
-
-```bash
-docker compose up api
-```
-
-### Executor binary not found
-Install the CLI and confirm with `which <executor>`.
-
-### Auth readiness unknown
-Set provider keys or sign in via executor’s native auth flow, then re-run `florian doctor`.
+Run `sh test.sh` for isolated installer checks. The [acceptance scenarios](specs/001-core-workflow/SPEC.md#acceptance-scenarios) require behavioural testing with a model. Markdown guides the agent. It cannot enforce approvals, guarantee append-only writes, detect every interrupted change or serialise concurrent edits. Use one writer per project at a time. Keep both agents on the same local files.
