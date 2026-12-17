@@ -18,3 +18,9 @@
 - Implemented five skills and templates. Installer checks passed and Codex listed all five skills.
 - Pending — Live cross-harness behaviour, including a deferred approval and repeated landing.
 - Next — Run the [handover exercise](../README.md#handover-exercise) in a separate test project.
+
+## 2026-12-17 · 02
+- Replaced the legacy repository with V0.1 and committed the migration in three user-approved commits.
+- Approved and implemented [repository CI](002-ci/SPEC.md): Linux/macOS installer checks, ShellCheck, skill metadata and local Markdown links.
+- Local shell syntax, installer tests, workflow YAML parsing and skill metadata checks passed. ShellCheck and lychee were unavailable locally; hosted execution remains unverified.
+- Next — Push the workflow, inspect its first GitHub Actions run and configure required checks. Cross-harness behavioral testing remains pending.

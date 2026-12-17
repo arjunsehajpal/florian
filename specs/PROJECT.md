@@ -17,6 +17,7 @@ The existing Florian repository describes a backend for task orchestration. This
 ## Feature index
 
 - [001 · Core workflow](001-core-workflow/SPEC.md) covers onboarding, discovery, challenge, approval and handover.
+- [002 · Repository CI](002-ci/SPEC.md) covers installer, shell and local documentation checks on GitHub Actions.
 
 ## Success
 

@@ -28,4 +28,6 @@ Open your project root to initialise it. The init skill adds a marked block to A
 
 ## Limits and tests
 
+GitHub Actions runs installer tests on Linux and macOS, plus ShellCheck, skill metadata validation and local Markdown link checks. The workflow runs on pull requests, pushes to `main` and manual dispatch. CI introduces no Python dependencies and does not publish releases. Required checks must be configured separately in GitHub repository settings after the first run.
+
 Run `sh test.sh` for isolated installer checks. The [acceptance scenarios](specs/001-core-workflow/SPEC.md#acceptance-scenarios) require behavioural testing with a model. Markdown guides the agent. It cannot enforce approvals, guarantee append-only writes, detect every interrupted change or serialise concurrent edits. Use one writer per project at a time. Keep both agents on the same local files.
